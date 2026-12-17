@@ -6,7 +6,7 @@
 
 -define(PROVIDER, ct).
 -define(NAMESPACE, stale).
--define(DEPS, [{default, app_discovery}]).
+-define(DEPS, [{default, lock}]).
 
 init(State) ->
     Provider = providers:create([
