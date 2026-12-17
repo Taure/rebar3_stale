@@ -2,71 +2,76 @@
 
 -include_lib("eunit/include/eunit.hrl").
 
-checksum_consistency_test() ->
-    %% Same content should produce same checksum
-    Dir = make_temp_dir(),
-    File = filename:join(Dir, "test.erl"),
-    ok = file:write_file(File, "-module(test).\n"),
-    {test, Hash1} = rebar3_stale_manifest:checksum_file(File),
-    {test, Hash2} = rebar3_stale_manifest:checksum_file(File),
-    ?assertEqual(Hash1, Hash2),
-    cleanup_dir(Dir).
+manifest_test_() ->
+    {foreach, fun temp_dir/0, fun remove/1, [
+        fun missing/1,
+        fun roundtrip/1,
+        fun kinds_apart/1,
+        fun old_version/1,
+        fun corrupt/1,
+        fun edit/1,
+        fun same_basename/1
+    ]}.
 
-checksum_changes_on_modification_test() ->
-    Dir = make_temp_dir(),
-    File = filename:join(Dir, "test.erl"),
-    ok = file:write_file(File, "-module(test).\n"),
-    {test, Hash1} = rebar3_stale_manifest:checksum_file(File),
-    ok = file:write_file(File, "-module(test).\n-export([foo/0]).\n"),
-    {test, Hash2} = rebar3_stale_manifest:checksum_file(File),
-    ?assertNotEqual(Hash1, Hash2),
-    cleanup_dir(Dir).
+missing(Dir) ->
+    ?_assertEqual(none, rebar3_stale_manifest:load(Dir, eunit)).
 
-changed_modules_detects_new_test() ->
-    Old = #{foo => <<1, 2, 3>>},
-    Current = #{foo => <<1, 2, 3>>, bar => <<4, 5, 6>>},
-    Changed = rebar3_stale_manifest:changed_modules(Old, Current),
-    ?assertEqual([bar], Changed).
+roundtrip(Dir) ->
+    Checksums = #{"src/cart.erl" => ~"AB12", "include/cart.hrl" => ~"CD34"},
+    ok = rebar3_stale_manifest:save(Dir, eunit, Checksums),
+    ?_assertEqual({ok, Checksums}, rebar3_stale_manifest:load(Dir, eunit)).
 
-changed_modules_detects_deleted_test() ->
-    Old = #{foo => <<1, 2, 3>>, bar => <<4, 5, 6>>},
-    Current = #{foo => <<1, 2, 3>>},
-    Changed = rebar3_stale_manifest:changed_modules(Old, Current),
-    ?assertEqual([bar], Changed).
+kinds_apart(Dir) ->
+    ok = rebar3_stale_manifest:save(Dir, eunit, #{"src/cart.erl" => ~"AB12"}),
+    ?_assertEqual(none, rebar3_stale_manifest:load(Dir, ct)).
 
-changed_modules_detects_modified_test() ->
-    Old = #{foo => <<1, 2, 3>>},
-    Current = #{foo => <<9, 9, 9>>},
-    Changed = rebar3_stale_manifest:changed_modules(Old, Current),
-    ?assertEqual([foo], Changed).
+old_version(Dir) ->
+    Old = #{version => 1, checksums => #{cart => ~"ab12"}},
+    ok = file:write_file(rebar3_stale_manifest:path(Dir, ct), io_lib:format("~p.~n", [Old])),
+    ?_assertEqual(none, rebar3_stale_manifest:load(Dir, ct)).
 
-changed_modules_empty_when_identical_test() ->
-    Checksums = #{foo => <<1, 2, 3>>, bar => <<4, 5, 6>>},
-    Changed = rebar3_stale_manifest:changed_modules(Checksums, Checksums),
-    ?assertEqual([], Changed).
+corrupt(Dir) ->
+    ok = file:write_file(rebar3_stale_manifest:path(Dir, ct), "#{version =>"),
+    ?_assertEqual(none, rebar3_stale_manifest:load(Dir, ct)).
 
-manifest_roundtrip_test() ->
-    Dir = make_temp_dir(),
-    Path = filename:join(Dir, ".manifest"),
-    Checksums = #{foo => crypto:hash(md5, "hello"), bar => crypto:hash(md5, "world")},
-    Term = #{version => 1, checksums => Checksums},
-    Data = io_lib:format("~tp.~n", [Term]),
-    ok = file:write_file(Path, Data),
-    {ok, [Loaded]} = file:consult(Path),
-    ?assertEqual(Checksums, maps:get(checksums, Loaded)),
-    cleanup_dir(Dir).
+edit(Dir) ->
+    ok = write(Dir, "src/cart.erl", "total() -> 1."),
+    Before = rebar3_stale_manifest:checksums(Dir, ["src/cart.erl"]),
+    Same = rebar3_stale_manifest:checksums(Dir, ["src/cart.erl"]),
+    ok = write(Dir, "src/cart.erl", "total() -> 2."),
+    After = rebar3_stale_manifest:checksums(Dir, ["src/cart.erl"]),
+    [
+        ?_assertEqual([], rebar3_stale_manifest:changed(Before, Same)),
+        ?_assertEqual(["src/cart.erl"], rebar3_stale_manifest:changed(Before, After))
+    ].
 
-%%====================================================================
-%% Helpers
-%%====================================================================
+same_basename(Dir) ->
+    ok = write(Dir, "src/cart.erl", "total() -> 1."),
+    ok = write(Dir, "include/cart.hrl", "-define(LIMIT, 10)."),
+    Paths = ["include/cart.hrl", "src/cart.erl"],
+    Before = rebar3_stale_manifest:checksums(Dir, Paths),
+    ok = write(Dir, "include/cart.hrl", "-define(LIMIT, 11)."),
+    After = rebar3_stale_manifest:checksums(Dir, Paths),
+    ?_assertEqual(["include/cart.hrl"], rebar3_stale_manifest:changed(Before, After)).
 
-make_temp_dir() ->
-    Base = filename:basedir(user_cache, "rebar3_stale_test"),
-    Dir = filename:join(Base, integer_to_list(erlang:unique_integer([positive]))),
-    ok = filelib:ensure_dir(filename:join(Dir, ".")),
+changed_test() ->
+    Old = #{"src/kept.erl" => ~"01", "src/edited.erl" => ~"02", "src/removed.erl" => ~"03"},
+    Current = #{"src/kept.erl" => ~"01", "src/edited.erl" => ~"FF", "src/added.erl" => ~"04"},
+    ?assertEqual(
+        ["src/added.erl", "src/edited.erl", "src/removed.erl"],
+        rebar3_stale_manifest:changed(Old, Current)
+    ).
+
+write(Dir, Path, Content) ->
+    File = filename:join(Dir, Path),
+    ok = filelib:ensure_dir(File),
+    file:write_file(File, Content).
+
+temp_dir() ->
+    Name = "rebar3_stale_" ++ integer_to_list(erlang:unique_integer([positive])),
+    Dir = filename:join(filename:basedir(user_cache, "rebar3_stale_tests"), Name),
+    ok = filelib:ensure_path(Dir),
     Dir.
 
-cleanup_dir(Dir) ->
-    Files = filelib:wildcard(filename:join(Dir, "*")),
-    lists:foreach(fun file:delete/1, Files),
-    file:del_dir(Dir).
+remove(Dir) ->
+    file:del_dir_r(Dir).
