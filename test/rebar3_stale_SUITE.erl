@@ -13,6 +13,7 @@
     booted_app/1,
     config_change/1,
     umbrella_root/1,
+    test_dep/1,
     all_flag/1
 ]).
 
@@ -31,6 +32,7 @@ groups() ->
             booted_app,
             config_change,
             umbrella_root,
+            test_dep,
             all_flag
         ]}
     ].
@@ -120,6 +122,14 @@ umbrella_root(Config) ->
     ?assertEqual([~"cart", ~"shop_tests"], selected(EUnit)),
     ?assertEqual([~"test/shop_SUITE"], selected(CT)).
 
+test_dep(Config) ->
+    Dir = proplists:get_value(dir, Config),
+    ok = edit(Dir, "src/cart.erl", "X * 2", "X + X"),
+    {0, EUnit} = stale(Dir, ["eunit"]),
+    {0, CT} = stale(Dir, ["ct"]),
+    ?assertEqual([~"cart"], selected(EUnit)),
+    ?assertEqual([~"test/cart_SUITE"], selected(CT)).
+
 all_flag(Config) ->
     Dir = proplists:get_value(dir, Config),
     {0, EUnit} = stale(Dir, ["eunit", "--all"]),
@@ -164,6 +174,63 @@ project(umbrella_root) ->
         -export([all/0, total/1]).
         all() -> [total].
         total(_Config) -> 4 = cart:total(2).
+        """
+    };
+project(test_dep) ->
+    #{
+        "rebar.config" =>
+            ~"""
+        {erl_opts, [debug_info]}.
+        {deps, []}.
+        {profiles, [{test, [{deps, [helper]}]}]}.
+        {project_plugins, [rebar3_stale]}.
+        """,
+        "_checkouts/helper/src/helper.app.src" =>
+            ~"""
+        {application, helper, [
+            {description, "rebar3_stale fixture test dependency"},
+            {vsn, "0.1.0"},
+            {registered, []},
+            {applications, [kernel, stdlib]},
+            {env, []},
+            {modules, []}
+        ]}.
+        """,
+        "_checkouts/helper/src/helper.erl" =>
+            ~"""
+        -module(helper).
+        -export([expected/1]).
+        expected(X) -> X + X.
+        """,
+        "src/shop.app.src" =>
+            ~"""
+        {application, shop, [
+            {description, "rebar3_stale fixture"},
+            {vsn, "0.1.0"},
+            {registered, []},
+            {applications, [kernel, stdlib]},
+            {env, []},
+            {modules, []}
+        ]}.
+        """,
+        "src/cart.erl" =>
+            ~"""
+        -module(cart).
+        -export([total/1]).
+        total(X) -> X * 2.
+        """,
+        "test/cart_tests.erl" =>
+            ~"""
+        -module(cart_tests).
+        -include_lib("eunit/include/eunit.hrl").
+        total_test() -> ?assertEqual(helper:expected(2), cart:total(2)).
+        """,
+        "test/cart_SUITE.erl" =>
+            ~"""
+        -module(cart_SUITE).
+        -export([all/0, total/1]).
+        all() -> [total].
+        total(_Config) -> true = helper:expected(2) =:= cart:total(2).
         """
     };
 project(_Case) ->
