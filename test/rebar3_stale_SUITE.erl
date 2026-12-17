@@ -128,7 +128,10 @@ test_dep(Config) ->
     {0, EUnit} = stale(Dir, ["eunit"]),
     {0, CT} = stale(Dir, ["ct"]),
     ?assertEqual([~"cart"], selected(EUnit)),
-    ?assertEqual([~"test/cart_SUITE"], selected(CT)).
+    ?assertEqual([~"test/cart_SUITE"], selected(CT)),
+    ?assertNotEqual(nomatch, string:find(EUnit, "1 tests, 0 failures")),
+    ?assertNotEqual(nomatch, string:find(CT, "All 1 tests passed")),
+    ?assertNot(filelib:is_file(filename:join(Dir, "rebar.lock"))).
 
 all_flag(Config) ->
     Dir = proplists:get_value(dir, Config),
@@ -182,12 +185,12 @@ project(test_dep) ->
             ~"""
         {erl_opts, [debug_info]}.
         {deps, []}.
-        {profiles, [{test, [{deps, [helper]}]}]}.
+        {profiles, [{test, [{deps, [stale_fixture_dep]}]}]}.
         {project_plugins, [rebar3_stale]}.
         """,
-        "_checkouts/helper/src/helper.app.src" =>
+        "_checkouts/stale_fixture_dep/src/stale_fixture_dep.app.src" =>
             ~"""
-        {application, helper, [
+        {application, stale_fixture_dep, [
             {description, "rebar3_stale fixture test dependency"},
             {vsn, "0.1.0"},
             {registered, []},
@@ -196,9 +199,9 @@ project(test_dep) ->
             {modules, []}
         ]}.
         """,
-        "_checkouts/helper/src/helper.erl" =>
+        "_checkouts/stale_fixture_dep/src/stale_fixture_dep.erl" =>
             ~"""
-        -module(helper).
+        -module(stale_fixture_dep).
         -export([expected/1]).
         expected(X) -> X + X.
         """,
@@ -223,14 +226,14 @@ project(test_dep) ->
             ~"""
         -module(cart_tests).
         -include_lib("eunit/include/eunit.hrl").
-        total_test() -> ?assertEqual(helper:expected(2), cart:total(2)).
+        total_test() -> ?assertEqual(stale_fixture_dep:expected(2), cart:total(2)).
         """,
         "test/cart_SUITE.erl" =>
             ~"""
         -module(cart_SUITE).
         -export([all/0, total/1]).
         all() -> [total].
-        total(_Config) -> true = helper:expected(2) =:= cart:total(2).
+        total(_Config) -> true = stale_fixture_dep:expected(2) =:= cart:total(2).
         """
     };
 project(_Case) ->
