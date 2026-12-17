@@ -6,6 +6,7 @@ manifest_test_() ->
     {foreach, fun temp_dir/0, fun remove/1, [
         fun missing/1,
         fun roundtrip/1,
+        fun latin1_path/1,
         fun kinds_apart/1,
         fun old_version/1,
         fun corrupt/1,
@@ -18,6 +19,11 @@ missing(Dir) ->
 
 roundtrip(Dir) ->
     Checksums = #{"src/cart.erl" => ~"AB12", "include/cart.hrl" => ~"CD34"},
+    ok = rebar3_stale_manifest:save(Dir, eunit, Checksums),
+    ?_assertEqual({ok, Checksums}, rebar3_stale_manifest:load(Dir, eunit)).
+
+latin1_path(Dir) ->
+    Checksums = #{"src/modèles/cart.erl" => ~"AB12"},
     ok = rebar3_stale_manifest:save(Dir, eunit, Checksums),
     ?_assertEqual({ok, Checksums}, rebar3_stale_manifest:load(Dir, eunit)).
 

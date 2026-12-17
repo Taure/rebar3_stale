@@ -23,6 +23,10 @@ scan_include_test() ->
     """,
     ?assertMatch(#{includes := ["limits.hrl", "prices.hrl"]}, rebar3_stale_deps:scan(Source)).
 
+scan_split_include_test() ->
+    Source = ~"-include(\"lim\" \"its.hrl\").",
+    ?assertMatch(#{includes := ["limits.hrl"]}, rebar3_stale_deps:scan(Source)).
+
 scan_broken_test() ->
     ?assertEqual(all, rebar3_stale_deps:scan(~"go() -> \"unterminated.")).
 
@@ -225,9 +229,26 @@ unreadable_test() ->
         rebar3_stale_deps:affected(["src/cart.erl"], Scans, ?APPS)
     ).
 
+root_test_test() ->
+    Scans = scans(#{
+        "apps/shop/src/cart.erl" => ~"total() -> 1.",
+        "test/shop_SUITE.erl" => ~"init_per_suite(C) -> application:ensure_all_started(shop), C."
+    }),
+    ?assertEqual(
+        ["apps/shop/src/cart.erl", "test/shop_SUITE.erl"],
+        rebar3_stale_deps:affected(["apps/shop/src/cart.erl"], Scans, [{shop, "apps/shop"}])
+    ).
+
 eunit_tests_test() ->
-    Paths = ["src/cart.erl", "test/cart_tests.erl", "test/old_test.erl", "test/api_SUITE.erl"],
-    ?assertEqual(["cart_tests", "old_test"], rebar3_stale_deps:tests(eunit, Paths)).
+    Paths = [
+        "include/limits.hrl",
+        "src/cart.erl",
+        "test/cart_tests.erl",
+        "test/cart_checks.erl",
+        "test/stock_tests.erl",
+        "test/api_SUITE.erl"
+    ],
+    ?assertEqual(["cart", "cart_checks", "stock_tests"], rebar3_stale_deps:tests(eunit, Paths)).
 
 ct_tests_test() ->
     Paths = ["include/api_SUITE.hrl", "test/cart_tests.erl", "apps/shop/test/api_SUITE.erl"],

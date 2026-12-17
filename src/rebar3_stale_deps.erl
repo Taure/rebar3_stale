@@ -10,7 +10,7 @@ are deliberately wide. A file depends on:
   a module passed around as a value, unless that name is also a project
   application
 - every project header it includes, matched by file name
-- for a file under `test` that names a project application and calls a
+- for a file under a `test` directory that names a project application and calls a
   function with `start` in its name, every source file of that
   application, so a suite that boots the application is affected by any
   change to it
@@ -33,6 +33,7 @@ A file that cannot be tokenised depends on everything.
     apps := [app()]
 }.
 
+-doc "The references in one source file.".
 -spec scan(binary()) -> scan().
 scan(Source) ->
     case erl_scan:string(text(Source)) of
@@ -59,16 +60,28 @@ affected(Changed, Scans, Apps) ->
     lists:sort(sets:to_list(reach(Changed, group(Edges), sets:new([{version, 2}])))).
 
 -doc """
-The tests among `Paths`: module names for EUnit, suite paths without the
-extension for Common Test.
+The tests among `Paths`.
+
+For EUnit, every module, since EUnit also runs `cart_tests` when given
+`cart`, and a source module may hold tests of its own. For Common Test,
+the suite paths without the extension.
 """.
 -spec tests(eunit | ct, [file:filename()]) -> [string()].
-tests(Kind, Paths) ->
-    lists:usort([
-        target(Kind, Path)
+tests(eunit, Paths) ->
+    Modules = lists:usort([
+        Module
      || Path <- Paths,
         filename:extension(Path) =:= ".erl",
-        is_test(Kind, filename:basename(Path, ".erl"))
+        Module <- [filename:basename(Path, ".erl")],
+        not lists:suffix("_SUITE", Module)
+    ]),
+    Modules -- [Module ++ "_tests" || Module <- Modules];
+tests(ct, Paths) ->
+    lists:usort([
+        filename:rootname(Path)
+     || Path <- Paths,
+        filename:extension(Path) =:= ".erl",
+        lists:suffix("_SUITE", filename:rootname(Path))
     ]).
 
 text(Source) ->
@@ -77,10 +90,11 @@ text(Source) ->
         _ -> binary_to_list(Source)
     end.
 
-refs([{'-', _}, {atom, _, Include}, {'(', _}, {string, _, Path} | Rest], Scan) when
+refs([{'-', _}, {atom, _, Include}, {'(', _}, {string, _, _} = First | Strings], Scan) when
     Include =:= include; Include =:= include_lib
 ->
     #{includes := Includes} = Scan,
+    {Path, Rest} = literal([First | Strings], []),
     refs(Rest, Scan#{includes := [filename:basename(Path) | Includes]});
 refs([{atom, _, Module}, {':', _} | Rest], #{calls := Calls} = Scan) ->
     refs(Rest, Scan#{calls := [Module | Calls]});
@@ -97,6 +111,9 @@ refs([], #{calls := Calls, names := Names, includes := Includes} = Scan) ->
         names := lists:usort(Names),
         includes := lists:usort(Includes)
     }.
+
+literal([{string, _, Part} | Rest], Parts) -> literal(Rest, [Part | Parts]);
+literal(Rest, Parts) -> {lists:append(lists:reverse(Parts)), Rest}.
 
 -spec index([file:filename()], [app()]) -> index().
 index(Paths, Apps) ->
@@ -130,10 +147,11 @@ place(Path, Apps) ->
         {length(Dir), Name, lists:nthtail(length(Dir), Parts)}
      || {Name, AppDir} <- Apps, Dir <- [filename:split(AppDir)], lists:prefix(Dir, Parts)
     ],
-    case lists:reverse(lists:sort(Homes)) of
-        [{_, Name, ["test" | _]} | _] -> {Name, test};
-        [{_, Name, _} | _] -> {Name, src};
-        [] -> none
+    case {lists:reverse(lists:sort(Homes)), Parts} of
+        {[{_, Name, ["test" | _]} | _], _} -> {Name, test};
+        {[{_, Name, _} | _], _} -> {Name, src};
+        {[], ["test" | _]} -> {none, test};
+        {[], _} -> none
     end.
 
 group(Pairs) ->
@@ -146,9 +164,3 @@ reach([File | Rest], Graph, Seen) ->
         true -> reach(Rest, Graph, Seen);
         false -> reach(maps:get(File, Graph, []) ++ Rest, Graph, sets:add_element(File, Seen))
     end.
-
-target(eunit, Path) -> filename:basename(Path, ".erl");
-target(ct, Path) -> filename:rootname(Path).
-
-is_test(eunit, Name) -> lists:suffix("_tests", Name) orelse lists:suffix("_test", Name);
-is_test(ct, Name) -> lists:suffix("_SUITE", Name).

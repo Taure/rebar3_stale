@@ -11,6 +11,8 @@
     cycle/1,
     indirect_ref/1,
     booted_app/1,
+    config_change/1,
+    umbrella_root/1,
     all_flag/1
 ]).
 
@@ -27,6 +29,8 @@ groups() ->
             cycle,
             indirect_ref,
             booted_app,
+            config_change,
+            umbrella_root,
             all_flag
         ]}
     ].
@@ -36,7 +40,7 @@ suite() ->
 
 init_per_testcase(Case, Config) ->
     Dir = filename:join(proplists:get_value(priv_dir, Config), atom_to_list(Case)),
-    ok = write(Dir, project()),
+    ok = write(Dir, project(Case)),
     ok = plugin(Dir),
     {0, _} = stale(Dir, ["eunit"]),
     {0, _} = stale(Dir, ["ct"]),
@@ -59,8 +63,8 @@ failed_rerun(Config) ->
     ok = edit(Dir, "src/cart.erl", "X * 2", "X * 3"),
     {1, First} = stale(Dir, ["eunit"]),
     {1, Second} = stale(Dir, ["eunit"]),
-    ?assertEqual([~"cart_tests", ~"stock_tests"], selected(First)),
-    ?assertEqual([~"cart_tests", ~"stock_tests"], selected(Second)),
+    ?assertEqual([~"cart", ~"cart_checks", ~"stock"], selected(First)),
+    ?assertEqual([~"cart", ~"cart_checks", ~"stock"], selected(Second)),
     ok = edit(Dir, "src/cart.erl", "X * 3", "X * 2"),
     {0, Fixed} = stale(Dir, ["eunit"]),
     ?assertEqual(none, selected(Fixed)).
@@ -70,44 +74,99 @@ kinds_apart(Config) ->
     ok = edit(Dir, "src/cart.erl", "X * 2", "X + X"),
     {0, EUnit} = stale(Dir, ["eunit"]),
     {0, CT} = stale(Dir, ["ct"]),
-    ?assertEqual([~"cart_tests", ~"stock_tests"], selected(EUnit)),
+    ?assertEqual([~"cart", ~"cart_checks", ~"stock"], selected(EUnit)),
     ?assertEqual([~"test/boot_SUITE", ~"test/cart_SUITE"], selected(CT)).
 
 header_change(Config) ->
     Dir = proplists:get_value(dir, Config),
     ok = edit(Dir, "include/limits.hrl", "10", "11"),
     {1, Output} = stale(Dir, ["eunit"]),
-    ?assertEqual([~"price_tests", ~"routes_tests"], selected(Output)).
+    ?assertEqual([~"price", ~"routes"], selected(Output)).
 
 cycle(Config) ->
     Dir = proplists:get_value(dir, Config),
     ok = edit(Dir, "src/stock.erl", "X + 1", "1 + X"),
     {0, Output} = stale(Dir, ["eunit"]),
-    ?assertEqual([~"cart_tests", ~"stock_tests"], selected(Output)).
+    ?assertEqual([~"cart", ~"cart_checks", ~"stock"], selected(Output)).
 
 indirect_ref(Config) ->
     Dir = proplists:get_value(dir, Config),
     ok = edit(Dir, "src/price.erl", "?LIMIT.", "?LIMIT + 1."),
     {1, Output} = stale(Dir, ["eunit"]),
-    ?assertEqual([~"price_tests", ~"routes_tests"], selected(Output)).
+    ?assertEqual([~"price", ~"routes"], selected(Output)).
 
 booted_app(Config) ->
     Dir = proplists:get_value(dir, Config),
     ok = edit(Dir, "src/audit.erl", "ok.", "done."),
     {0, EUnit} = stale(Dir, ["eunit"]),
     {0, CT} = stale(Dir, ["ct"]),
-    ?assertEqual(none, selected(EUnit)),
-    ?assertNotEqual(nomatch, string:find(EUnit, "no EUnit tests affected")),
+    ?assertEqual([~"audit"], selected(EUnit)),
     ?assertEqual([~"test/boot_SUITE"], selected(CT)).
+
+config_change(Config) ->
+    Dir = proplists:get_value(dir, Config),
+    ok = edit(Dir, "rebar.config", "{deps, []}.", "{deps, []}.\n"),
+    {0, First} = stale(Dir, ["eunit"]),
+    {0, Second} = stale(Dir, ["eunit"]),
+    ?assertNotEqual(nomatch, string:find(First, "stale: rebar.config changed")),
+    ?assertNotEqual(nomatch, string:find(First, "5 tests, 0 failures")),
+    ?assertNotEqual(nomatch, string:find(Second, "no changes detected")).
+
+umbrella_root(Config) ->
+    Dir = proplists:get_value(dir, Config),
+    ok = edit(Dir, "apps/shop/src/cart.erl", "X * 2", "X * 3"),
+    {1, EUnit} = stale(Dir, ["eunit"]),
+    {1, CT} = stale(Dir, ["ct"]),
+    ?assertEqual([~"cart", ~"shop_tests"], selected(EUnit)),
+    ?assertEqual([~"test/shop_SUITE"], selected(CT)).
 
 all_flag(Config) ->
     Dir = proplists:get_value(dir, Config),
     {0, EUnit} = stale(Dir, ["eunit", "--all"]),
     {0, CT} = stale(Dir, ["ct", "--all"]),
-    ?assertNotEqual(nomatch, string:find(EUnit, "4 tests, 0 failures")),
+    ?assertNotEqual(nomatch, string:find(EUnit, "5 tests, 0 failures")),
     ?assertNotEqual(nomatch, string:find(CT, "All 2 tests passed")).
 
-project() ->
+project(umbrella_root) ->
+    #{
+        "rebar.config" =>
+            ~"""
+        {erl_opts, [debug_info]}.
+        {deps, []}.
+        {project_plugins, [rebar3_stale]}.
+        """,
+        "apps/shop/src/shop.app.src" =>
+            ~"""
+        {application, shop, [
+            {description, "rebar3_stale fixture"},
+            {vsn, "0.1.0"},
+            {registered, []},
+            {applications, [kernel, stdlib]},
+            {env, []},
+            {modules, []}
+        ]}.
+        """,
+        "apps/shop/src/cart.erl" =>
+            ~"""
+        -module(cart).
+        -export([total/1]).
+        total(X) -> X * 2.
+        """,
+        "test/shop_tests.erl" =>
+            ~"""
+        -module(shop_tests).
+        -include_lib("eunit/include/eunit.hrl").
+        total_test() -> ?assertEqual(4, cart:total(2)).
+        """,
+        "test/shop_SUITE.erl" =>
+            ~"""
+        -module(shop_SUITE).
+        -export([all/0, total/1]).
+        all() -> [total].
+        total(_Config) -> 4 = cart:total(2).
+        """
+    };
+project(_Case) ->
     #{
         "rebar.config" =>
             ~"""
@@ -169,6 +228,12 @@ project() ->
         -include_lib("eunit/include/eunit.hrl").
         total_test() -> ?assertEqual(4, cart:total(2)).
         """,
+        "test/cart_checks.erl" =>
+            ~"""
+            -module(cart_checks).
+            -include_lib("eunit/include/eunit.hrl").
+            restock_test() -> ?assertEqual(3, cart:restock(cart:total(1))).
+            """,
         "test/stock_tests.erl" =>
             ~"""
         -module(stock_tests).
@@ -251,6 +316,9 @@ collect(Port, Output) ->
     receive
         {Port, {data, Data}} -> collect(Port, [Data | Output]);
         {Port, {exit_status, Status}} -> {Status, iolist_to_binary(lists:reverse(Output))}
+    after timer:minutes(2) ->
+        true = port_close(Port),
+        ct:fail({rebar3_hung, iolist_to_binary(lists:reverse(Output))})
     end.
 
 selected(Output) ->

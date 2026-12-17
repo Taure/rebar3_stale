@@ -36,13 +36,22 @@ select(Kind, _Project, _Current, none) ->
     rebar_api:info("stale: no manifest found, running all ~ts", [label(Kind)]),
     all;
 select(Kind, #{root := Root, apps := Apps}, Current, {ok, Old}) ->
-    case rebar3_stale_manifest:changed(Old, Current) of
-        [] ->
+    Changed = rebar3_stale_manifest:changed(Old, Current),
+    case {Changed, [Path || Path <- Changed, not rebar3_stale_files:is_source(Path)]} of
+        {[], _} ->
             unchanged;
-        Changed ->
+        {_, []} ->
             Scans = rebar3_stale_files:scans(Root, maps:keys(Current)),
             Affected = rebar3_stale_deps:affected(Changed, Scans, Apps),
-            {tests, rebar3_stale_deps:tests(Kind, [P || P <- Affected, is_map_key(P, Current)])}
+            Tests = rebar3_stale_deps:tests(Kind, [P || P <- Affected, is_map_key(P, Current)]),
+            %% rebar3 splits the names it is given on commas.
+            case [Test || Test <- Tests, lists:member($,, Test)] of
+                [] -> {tests, Tests};
+                _ -> all
+            end;
+        {_, Config} ->
+            rebar_api:info("stale: ~ts changed", [lists:join(", ", Config)]),
+            all
     end.
 
 run(Kind, all, State) ->

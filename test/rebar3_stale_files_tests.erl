@@ -3,7 +3,16 @@
 -include_lib("eunit/include/eunit.hrl").
 
 files_test_() ->
-    {foreach, fun temp_dir/0, fun remove/1, [fun single_app/1, fun umbrella/1, fun scans/1]}.
+    {foreach, fun temp_dir/0, fun remove/1, [
+        fun single_app/1,
+        fun umbrella/1,
+        fun umbrella_root/1,
+        fun config/1,
+        fun suite_data/1,
+        fun glob_root/1,
+        fun link_loop/1,
+        fun scans/1
+    ]}.
 
 single_app(Dir) ->
     ok = write(Dir, "src/cart.erl"),
@@ -33,6 +42,51 @@ umbrella(Dir) ->
             rebar3_stale_files:paths(Project)
         )
     ].
+
+umbrella_root(Dir) ->
+    ok = write(Dir, "apps/shop/src/cart.erl"),
+    ok = write(Dir, "test/shop_SUITE.erl"),
+    Project = rebar3_stale_files:project(state(Dir, [{~"shop", filename:join(Dir, "apps/shop")}])),
+    ?_assertEqual(
+        ["apps/shop/src/cart.erl", "test/shop_SUITE.erl"],
+        rebar3_stale_files:paths(Project)
+    ).
+
+config(Dir) ->
+    ok = write(Dir, "rebar.config"),
+    ok = write(Dir, "rebar.lock"),
+    ok = write(Dir, "apps/shop/rebar.config"),
+    ok = write(Dir, "apps/shop/src/shop.app.src"),
+    Project = rebar3_stale_files:project(state(Dir, [{~"shop", filename:join(Dir, "apps/shop")}])),
+    Paths = rebar3_stale_files:paths(Project),
+    [
+        ?_assertEqual(
+            ["apps/shop/rebar.config", "apps/shop/src/shop.app.src", "rebar.config", "rebar.lock"],
+            Paths
+        ),
+        ?_assertEqual([], [Path || Path <- Paths, rebar3_stale_files:is_source(Path)]),
+        ?_assertEqual(#{}, rebar3_stale_files:scans(Dir, Paths))
+    ].
+
+suite_data(Dir) ->
+    ok = write(Dir, "test/db_SUITE.erl"),
+    ok = write(Dir, "test/db_SUITE_data/fake_SUITE.erl"),
+    Project = rebar3_stale_files:project(state(Dir, [{~"shop", Dir}])),
+    ?_assertEqual(["test/db_SUITE.erl"], rebar3_stale_files:paths(Project)).
+
+glob_root(Base) ->
+    Dir = filename:join(Base, "w[1]{a}"),
+    ok = write(Dir, "src/cart.erl"),
+    Project = rebar3_stale_files:project(state(Dir, [{~"shop", Dir}])),
+    ?_assertEqual(["src/cart.erl"], rebar3_stale_files:paths(Project)).
+
+link_loop(Dir) ->
+    ok = write(Dir, "src/cart.erl"),
+    ok = write(Dir, "shared/limits.hrl"),
+    ok = file:make_symlink("..", filename:join(Dir, "src/up")),
+    ok = file:make_symlink("../shared/limits.hrl", filename:join(Dir, "src/limits.hrl")),
+    Project = rebar3_stale_files:project(state(Dir, [{~"shop", Dir}])),
+    ?_assertEqual(["src/cart.erl", "src/limits.hrl"], rebar3_stale_files:paths(Project)).
 
 scans(Dir) ->
     ok = write(Dir, "src/cart.erl"),

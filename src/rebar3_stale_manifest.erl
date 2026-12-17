@@ -14,10 +14,12 @@ not mark a change as tested for the other.
 
 -define(VERSION, 2).
 
+-doc "Where the manifest of a runner is kept under the build directory.".
 -spec path(file:filename(), eunit | ct) -> file:filename().
 path(BaseDir, Kind) ->
     filename:join(BaseDir, ".rebar3_stale_" ++ atom_to_list(Kind)).
 
+-doc "The saved manifest, or `none` when it is missing, unreadable or from another version.".
 -spec load(file:filename(), eunit | ct) -> {ok, checksums()} | none.
 load(BaseDir, Kind) ->
     case file:consult(path(BaseDir, Kind)) of
@@ -25,12 +27,13 @@ load(BaseDir, Kind) ->
         _ -> none
     end.
 
+-doc "Replaces the manifest of a runner.".
 -spec save(file:filename(), eunit | ct, checksums()) -> ok.
 save(BaseDir, Kind, Checksums) ->
     Path = path(BaseDir, Kind),
     ok = filelib:ensure_dir(Path),
     Term = #{version => ?VERSION, checksums => Checksums},
-    ok = file:write_file(Path, io_lib:format("~tp.~n", [Term])).
+    ok = file:write_file(Path, unicode:characters_to_binary(io_lib:format("~tp.~n", [Term]))).
 
 -doc "Checksums of `Paths`, which are relative to `Root`.".
 -spec checksums(file:filename(), [file:filename()]) -> checksums().
@@ -48,4 +51,4 @@ changed(Old, Current) ->
 
 checksum(File) ->
     {ok, Content} = file:read_file(File),
-    binary:encode_hex(crypto:hash(md5, Content)).
+    binary:encode_hex(crypto:hash(sha256, Content)).
