@@ -6,7 +6,8 @@
 -type kind() :: eunit | ct.
 -type selection() :: all | unchanged | {tests, [string()]}.
 
--spec do(kind(), rebar_state:t()) -> {ok, rebar_state:t()} | {error, term()}.
+-spec do(kind(), rebar3_stale_files:rebar_state()) ->
+    {ok, rebar3_stale_files:rebar_state()} | {error, term()}.
 do(Kind, State) ->
     {Args, _} = rebar_state:command_parsed_args(State),
     #{root := Root} = Project = rebar3_stale_files:project(State),

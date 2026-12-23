@@ -5,11 +5,13 @@
 
 -export([project/1, paths/1, scans/2, is_source/1]).
 
--export_type([project/0]).
+-export_type([project/0, rebar_state/0]).
 
+%% rebar_state:t() is only defined inside a running rebar3.
+-type rebar_state() :: term().
 -type project() :: #{root := file:filename(), apps := [rebar3_stale_deps:app()]}.
 
--spec project(rebar_state:t()) -> project().
+-spec project(rebar_state()) -> project().
 project(State) ->
     Root = filename:join(parts(rebar_dir:root_dir(State))),
     #{

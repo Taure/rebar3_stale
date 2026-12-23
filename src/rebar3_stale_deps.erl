@@ -72,7 +72,7 @@ tests(eunit, Paths) ->
         Module
      || Path <- Paths,
         filename:extension(Path) =:= ".erl",
-        Module <- [filename:basename(Path, ".erl")],
+        Module <- [filename:basename(filename:rootname(Path))],
         not lists:suffix("_SUITE", Module)
     ]),
     Modules -- [Module ++ "_tests" || Module <- Modules];
@@ -119,7 +119,7 @@ literal(Rest, Parts) -> {lists:append(lists:reverse(Parts)), Rest}.
 index(Paths, Apps) ->
     #{
         modules => group([
-            {list_to_atom(filename:basename(Path, ".erl")), Path}
+            {list_to_atom(filename:basename(filename:rootname(Path))), Path}
          || Path <- Paths, filename:extension(Path) =:= ".erl"
         ]),
         names => group([{filename:basename(Path), Path} || Path <- Paths]),
