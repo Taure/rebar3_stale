@@ -33,7 +33,8 @@ save(BaseDir, Kind, Checksums) ->
     Path = path(BaseDir, Kind),
     ok = filelib:ensure_dir(Path),
     Term = #{version => ?VERSION, checksums => Checksums},
-    ok = file:write_file(Path, unicode:characters_to_binary(io_lib:format("~tp.~n", [Term]))).
+    <<Bin/binary>> = unicode:characters_to_binary(io_lib:format("~tp.~n", [Term])),
+    ok = file:write_file(Path, Bin).
 
 -doc "Checksums of `Paths`, which are relative to `Root`.".
 -spec checksums(file:filename(), [file:filename()]) -> checksums().
