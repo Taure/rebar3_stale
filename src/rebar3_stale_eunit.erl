@@ -1,4 +1,5 @@
 -module(rebar3_stale_eunit).
+-moduledoc "The `rebar3 stale eunit` provider: runs only the stale EUnit tests.".
 
 -behaviour(provider).
 
@@ -8,6 +9,7 @@
 -define(NAMESPACE, stale).
 -define(DEPS, [{default, lock}]).
 
+-doc false.
 init(State) ->
     Provider = providers:create([
         {name, ?PROVIDER},
@@ -27,8 +29,10 @@ init(State) ->
     ]),
     {ok, rebar_state:add_provider(State, Provider)}.
 
+-doc false.
 do(State) ->
     rebar3_stale_run:do(eunit, State).
 
+-doc false.
 format_error(Reason) ->
     io_lib:format("~p", [Reason]).

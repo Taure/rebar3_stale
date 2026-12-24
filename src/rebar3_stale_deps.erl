@@ -22,9 +22,16 @@ A file that cannot be tokenised depends on everything.
 
 -export_type([scan/0, app/0]).
 
+-doc """
+The references in one source file: the modules it calls remotely, every
+other atom in it, the file names of the headers it includes, and whether it
+calls a function with `start` in its name. `all` when the file cannot be
+tokenised.
+""".
 -type scan() ::
     all
     | #{calls := [atom()], names := [atom()], includes := [string()], starts := boolean()}.
+-doc "A project application and its directory.".
 -type app() :: {Name :: atom(), Dir :: file:filename()}.
 -type index() :: #{
     modules := #{atom() => [file:filename()]},
@@ -33,7 +40,16 @@ A file that cannot be tokenised depends on everything.
     apps := [app()]
 }.
 
--doc "The references in one source file.".
+-doc """
+The references in one source file.
+
+```erlang
+1> rebar3_stale_deps:scan(~"f(X) -> cart:start(X), shop.").
+#{calls => [cart], names => [f,shop,start], includes => [], starts => true}
+2> rebar3_stale_deps:scan(~"f() -> \"unterminated.").
+all
+```
+""".
 -spec scan(binary()) -> scan().
 scan(Source) ->
     case erl_scan:string(text(Source)) of
@@ -65,6 +81,13 @@ The tests among `Paths`.
 For EUnit, every module, since EUnit also runs `cart_tests` when given
 `cart`, and a source module may hold tests of its own. For Common Test,
 the suite paths without the extension.
+
+```erlang
+1> rebar3_stale_deps:tests(eunit, ["src/cart.erl", "test/cart_tests.erl"]).
+["cart"]
+2> rebar3_stale_deps:tests(ct, ["src/cart.erl", "test/cart_SUITE.erl"]).
+["test/cart_SUITE"]
+```
 """.
 -spec tests(eunit | ct, [file:filename()]) -> [string()].
 tests(eunit, Paths) ->

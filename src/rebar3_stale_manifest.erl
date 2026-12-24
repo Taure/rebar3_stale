@@ -10,11 +10,19 @@ not mark a change as tested for the other.
 
 -export_type([checksums/0]).
 
+-doc "A checksum per source path.".
 -type checksums() :: #{file:filename() => binary()}.
 
 -define(VERSION, 2).
 
--doc "Where the manifest of a runner is kept under the build directory.".
+-doc """
+Where the manifest of a runner is kept under the build directory.
+
+```erlang
+1> rebar3_stale_manifest:path("_build/test", eunit).
+"_build/test/.rebar3_stale_eunit"
+```
+""".
 -spec path(file:filename(), eunit | ct) -> file:filename().
 path(BaseDir, Kind) ->
     filename:join(BaseDir, ".rebar3_stale_" ++ atom_to_list(Kind)).
@@ -41,7 +49,17 @@ save(BaseDir, Kind, Checksums) ->
 checksums(Root, Paths) ->
     maps:from_list([{Path, checksum(filename:join(Root, Path))} || Path <- Paths]).
 
--doc "The paths added, removed or edited between two manifests.".
+-doc """
+The paths added, removed or edited between two manifests.
+
+```erlang
+1> rebar3_stale_manifest:changed(
+       #{"a.erl" => ~"1", "b.erl" => ~"2"},
+       #{"a.erl" => ~"1", "b.erl" => ~"3", "c.erl" => ~"4"}
+   ).
+["b.erl","c.erl"]
+```
+""".
 -spec changed(checksums(), checksums()) -> [file:filename()].
 changed(Old, Current) ->
     [
